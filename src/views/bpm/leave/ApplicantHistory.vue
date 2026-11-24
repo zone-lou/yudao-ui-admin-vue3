@@ -54,7 +54,6 @@
 </template>
 <script setup lang="ts">
 import { ref, reactive, watch } from 'vue'
-import dayjs from 'dayjs'
 import * as LeaveApi from '@/api/bpm/leave'
 import { DICT_TYPE, getIntDictOptions } from '@/utils/dict'
 import { formatDate } from '@/utils/formatTime'
@@ -85,9 +84,8 @@ const handleQuery = () => {
   void getApplicantHistory()
 }
 const resetQuery = () => {
-  const today = dayjs()
   filters.qxjType = undefined
-  filters.leaveTimeStart = today.subtract(1, 'year').format('YYYY-MM-DD')
+  filters.leaveTimeStart = null
   filters.leaveTimeEnd = null
   handleQuery()
 }
