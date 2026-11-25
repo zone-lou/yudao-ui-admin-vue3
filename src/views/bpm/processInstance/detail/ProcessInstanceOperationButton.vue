@@ -1103,6 +1103,9 @@ const groupedApprovalNodes = computed(() => {
 
   // 转成数组并依据 sort 排序，如果组间 sort 一致，再利用原来对"主办"关键字的前置要求补充兜底排序
   const groupArr = Object.values(map)
+  groupArr.forEach((group) => {
+    group.nodes.sort((a, b) => Number(a.flowSort ?? 9999) - Number(b.flowSort ?? 9999))
+  })
   groupArr.sort((a, b) => {
     if (a.sort !== b.sort) {
       return a.sort - b.sort

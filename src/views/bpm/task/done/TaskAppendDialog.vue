@@ -296,6 +296,9 @@ const groups = computed(() => {
     }
     grouped.get(key)!.nodes.push(target)
   }
+  grouped.forEach((group) => {
+    group.nodes.sort((a, b) => Number(a.flowSort ?? 9999) - Number(b.flowSort ?? 9999))
+  })
   return [...grouped.values()].sort((a, b) => {
     if (a.sort !== b.sort) return a.sort - b.sort
     if (a.tabLabel.includes('主办') && !b.tabLabel.includes('主办')) return -1

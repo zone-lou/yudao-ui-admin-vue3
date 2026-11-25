@@ -374,7 +374,7 @@ const filterTreeMySelf = (treeData: any[], currentUserId: number) => {
 }
 
 const groupedApprovalNodes = computed(() => {
-  const map: Record<string, any> = {}
+  const map: Record<string, { tabKey: string; tabLabel: string; sort: number; nodes: any[] }> = {}
   approvalNodes.value.forEach((node) => {
     const key = node.flowName || node.name || node.taskName || '无归类'
     if (!map[key]) {
@@ -390,6 +390,9 @@ const groupedApprovalNodes = computed(() => {
     map[key].nodes.push(node)
   })
   const groupArr = Object.values(map)
+  groupArr.forEach((group) => {
+    group.nodes.sort((a, b) => Number(a.flowSort ?? 9999) - Number(b.flowSort ?? 9999))
+  })
   groupArr.sort((a, b) => {
     if (a.sort !== b.sort) return a.sort - b.sort
     if (a.tabLabel.includes('主办') && !b.tabLabel.includes('主办')) return -1
