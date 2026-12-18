@@ -2,28 +2,14 @@
   <ContentWrap :bodyStyle="{ padding: '10px 20px 0' }" class="position-relative !mb-0px">
     <div class="history-detail-main" v-loading="loading">
       <el-scrollbar>
-        <div class="history-detail-header">
-          <div
-            class="history-detail-title"
-            :title="processInfo.name || processInfo.proinstName || '历史流程详情'"
-          >
-            {{ processInfo.name || processInfo.proinstName || '历史流程详情' }}
-          </div>
-          <div class="history-detail-meta">
-            <div
-              v-if="submitterName"
-              class="history-detail-submitter bg-gray-100 h-35px rounded-3xl flex items-center p-8px gap-2 dark:color-gray-600"
-            >
-              <el-avatar :size="28">
-                {{ String(submitterName).substring(0, 1) }}
-              </el-avatar>
-              {{ submitterName }}
-            </div>
-            <div class="history-detail-time text-#878c93">
-              {{ formatDate(processInfo.startTime || processInfo.startDate) }} 提交
-            </div>
-          </div>
-        </div>
+        <ProcessDetailHeader
+          :title="processTitle"
+          :submitter="submitterName"
+          :avatar="processInfo.startUser?.avatar"
+          :submitted-at="formatDate(processInfo.startTime || processInfo.startDate)"
+          :status="processStatus"
+          :word-target="wordTarget"
+        />
 
         <el-tabs v-model="activeTab">
           <el-tab-pane label="办理单" name="form">
@@ -199,11 +185,13 @@
 </template>
 
 <script lang="ts" setup>
+import { BpmProcessInstanceStatus } from '@/utils/constants'
 import { formatTaskOpinion } from '@/utils/bpmOpinion'
 import { dateFormatter, formatDate } from '@/utils/formatTime'
 import { DICT_TYPE } from '@/utils/dict'
 import { registerComponent } from '@/utils/routerHelper'
 import { HistoryWorkflowApi, HistoryWorkflowField } from '@/api/bpm/historyWorkflow'
+import ProcessDetailHeader from '@/views/bpm/processInstance/detail/ProcessDetailHeader.vue'
 import ReceiveDocDetail from '@/views/bpm/receivedoc/detail.vue'
 import LeaveDetail from '@/views/bpm/leave/detail.vue'
 import TimeExplainDetail from '@/views/bpm/timeexplain/detail.vue'
@@ -218,6 +206,7 @@ const props = defineProps<{
   projectId?: string
 }>()
 
+const printableTypes = new Set(['receive_doc', 'leave', 'time_explain', 'confflow'])
 const loading = ref(false)
 const activeTab = ref('form')
 const detail = ref<any>({})
@@ -230,6 +219,26 @@ const currentClickedTaskName = ref('')
 const processInfo = computed(() => detail.value?.processInstance || {})
 const business = computed(() => detail.value?.business || {})
 const businessId = computed(() => business.value?.id)
+const processTitle = computed(() =>
+  processInfo.value.name ||
+  processInfo.value.proinstName ||
+  business.value.data?.title ||
+  business.value.title ||
+  (loading.value ? '' : '历史流程详情')
+)
+const processStatus = computed(() => {
+  const { proinstStatus, status, endTime, endDate } = processInfo.value
+  const code = Number(proinstStatus ?? status)
+  // 与办件查询的历史状态转换一致，旧系统的 2 和 8 均为已办结。
+  if (code === 2 || code === 8 || endTime || endDate) return BpmProcessInstanceStatus.APPROVE
+  return detail.value?.processInstance ? BpmProcessInstanceStatus.RUNNING : undefined
+})
+const wordTarget = computed(() => {
+  const { proinstId, projectId } = processInfo.value
+  const type = business.value.type || business.value.businessType
+  if (!businessId.value || !printableTypes.has(type) || (!proinstId && !projectId)) return
+  return { source: 'history' as const, processInstanceId: proinstId?.toString(), projectId }
+})
 const activityNodes = computed(() => detail.value?.activityNodes || [])
 const historyComments = computed(() => detail.value?.comments || [])
 const historyAttachments = computed(() => detail.value?.attachments || [])
@@ -272,9 +281,12 @@ const activityNodesWithComments = computed(() => {
 const recordList = computed(() => normalizeRecords(detail.value?.records || []))
 const submitterName = computed(() => {
   const processSubmitter =
-    processInfo.value?.startUserName || processInfo.value?.creator || processInfo.value?.intransactor
+    processInfo.value.startUser?.nickname ||
+    processInfo.value.startUserName ||
+    processInfo.value.creator ||
+    processInfo.value.intransactor
   if (processSubmitter) {
-    return processSubmitter
+    return String(processSubmitter)
   }
   const firstTask = recordList.value.find((item: any) => item.id !== 'StartEvent')
   return firstTask?.assigneeUser?.nickname || firstTask?.transactor || firstTask?.userName
@@ -500,22 +512,25 @@ const findFirstTasks = () => {
   return firstTasks.length ? firstTasks : tasks.slice(0, 1)
 }
 
-const getDetail = async () => {
-  loading.value = true
-  try {
-    detail.value = await HistoryWorkflowApi.getDetail({
-      processInstanceId: props.processInstanceId,
-      projectId: props.projectId
-    })
-    resolveBusinessComponent()
-  } finally {
-    loading.value = false
-  }
-}
-
 watch(
-  () => [props.processInstanceId, props.projectId],
-  () => getDetail(),
+  () => [props.processInstanceId, props.projectId] as const,
+  async ([processInstanceId, projectId], _previous, onCleanup) => {
+    let current = true
+    onCleanup(() => {
+      current = false
+    })
+    loading.value = true
+    detail.value = {}
+    BusinessFormComponent.value = null
+    try {
+      const result = await HistoryWorkflowApi.getDetail({ processInstanceId, projectId })
+      if (!current) return
+      detail.value = result
+      resolveBusinessComponent()
+    } finally {
+      if (current) loading.value = false
+    }
+  },
   { immediate: true }
 )
 </script>
@@ -545,38 +560,6 @@ $process-header-height: 73px;
     overflow: auto;
     flex-direction: column;
   }
-}
-
-.history-detail-header {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.history-detail-title {
-  min-width: 0;
-  margin-right: 10px;
-  margin-bottom: 5px;
-  overflow: hidden;
-  font-size: 26px;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.history-detail-meta {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  height: 35px;
-  margin-right: 10px;
-  font-size: 13px;
-  gap: 20px;
-}
-
-.history-detail-submitter,
-.history-detail-time {
-  white-space: nowrap;
 }
 
 .form-box {

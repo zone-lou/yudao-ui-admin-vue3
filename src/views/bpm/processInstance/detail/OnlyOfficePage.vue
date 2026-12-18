@@ -9,6 +9,7 @@
 import { nextTick, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import * as ProcessInstanceApi from '@/api/bpm/processInstance'
+import { HistoryWorkflowApi } from '@/api/bpm/historyWorkflow'
 import { getConfigKey } from '@/api/infra/config'
 
 defineOptions({ name: 'BpmOnlyOfficeEditor' })
@@ -21,7 +22,14 @@ const BACKEND_URL =
   window.location.origin
 
 const route = useRoute()
-const id = route.query.id as string
+const isHistory = route.query.source === 'history'
+const historyParams = {
+  processInstanceId: typeof route.query.processInstanceId === 'string' ? route.query.processInstanceId : undefined,
+  projectId: typeof route.query.projectId === 'string' ? route.query.projectId : undefined
+}
+const id = isHistory
+  ? historyParams.projectId || historyParams.processInstanceId
+  : typeof route.query.id === 'string' ? route.query.id : undefined
 const loading = ref(true)
 const errorMsg = ref('')
 let editorInstance: any = null
@@ -107,7 +115,7 @@ function initEditor(fileUrl: string) {
     height: '100%',
     document: {
       fileType: 'docx',
-      key: 'print_' + id + '_' + Date.now(),
+      key: (isHistory ? 'history_print_' : 'print_') + id + '_' + Date.now(),
       title: '阅办单.docx',
       url: fileUrl,
       permissions: { edit: true, download: true, print: true }
@@ -153,7 +161,7 @@ function initEditor(fileUrl: string) {
 
 onMounted(async () => {
   if (!id) {
-    errorMsg.value = '缺少流程实例 ID'
+    errorMsg.value = isHistory ? '缺少历史流程实例 ID 或项目 ID' : '缺少流程实例 ID'
     loading.value = false
     return
   }
@@ -165,7 +173,10 @@ onMounted(async () => {
         getConfigKey('url.external.prefix'),
         getConfigKey('url.internal.prefix')
       ])),
-      measureLoad('document', () => ProcessInstanceApi.getProcessInstancePrintWordFile(id)),
+      measureLoad('document', () => isHistory
+        ? HistoryWorkflowApi.getPrintWordFile(historyParams)
+        : ProcessInstanceApi.getProcessInstancePrintWordFile(id)
+      ),
       measureLoad('sdk', () => loadScript(ONLYOFFICE_API_URL))
     ])
     if (disposed) return

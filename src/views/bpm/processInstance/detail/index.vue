@@ -20,79 +20,15 @@
           :src="auditIconsMap[processInstance.status]"
           alt=""
         />
-        <div class="process-detail-header">
-          <div class="process-detail-title" :title="processInstance.name">
-            {{ processInstance.name }}
-          </div>
-          <div class="process-detail-meta">
-            <div
-              class="bg-gray-100 h-35px rounded-3xl flex items-center p-8px gap-2 dark:color-gray-600"
-            >
-              <el-avatar
-                :size="28"
-                v-if="processInstance?.startUser?.avatar"
-                :src="processInstance?.startUser?.avatar"
-              />
-              <el-avatar :size="28" v-else-if="processInstance?.startUser?.nickname">
-                {{ processInstance?.startUser?.nickname.substring(0, 1) }}
-              </el-avatar>
-              {{ processInstance?.startUser?.nickname }}
-            </div>
-            <div class="text-#878c93"> {{ formatDate(processInstance.startTime) }} 提交 </div>
-          </div>
-          <!-- <div class="text-#878c93 h-15px">编号：{{ id }}</div> -->
-          <dict-tag
-            v-if="processInstance.status"
-            :type="DICT_TYPE.BPM_PROCESS_INSTANCE_STATUS"
-            :value="processInstance.status"
-          />
-          <!-- <Icon icon="ep:printer" class="ml-15px cursor-pointer" @click="handlePrint" /> -->
-
-          <el-button
-            size="small"
-            type="success"
-            class="process-print-button"
-            @click="handleOnlyOffice"
-          >
-            <Icon icon="ep:printer" class="mr-5px" /> 打印
-          </el-button>
-          <el-button
-            size="small"
-            type="primary"
-            class="process-print-button"
-            :loading="downloadLoading"
-            :disabled="processInstanceLoading || !processInstance.id"
-            @click="handleDownloadReviewSheet"
-          >
-            <Icon icon="ep:download" class="mr-5px" /> 下载
-          </el-button>
-        </div>
-        <!-- <el-divider class="!my-8px" /> -->
-        <!-- <div class="flex items-center gap-5 mb-10px h-40px">
-          <div class="text-26px font-bold mb-5px">{{ processInstance.name }}</div>
-          <dict-tag
-            v-if="processInstance.status"
-            :type="DICT_TYPE.BPM_PROCESS_INSTANCE_STATUS"
-            :value="processInstance.status"
-          />
-        </div> -->
-
-        <!-- <div class="flex items-center gap-5 mb-10px text-13px h-35px">
-          <div
-            class="bg-gray-100 h-35px rounded-3xl flex items-center p-8px gap-2 dark:color-gray-600"
-          >
-            <el-avatar
-              :size="28"
-              v-if="processInstance?.startUser?.avatar"
-              :src="processInstance?.startUser?.avatar"
-            />
-            <el-avatar :size="28" v-else-if="processInstance?.startUser?.nickname">
-              {{ processInstance?.startUser?.nickname.substring(0, 1) }}
-            </el-avatar>
-            {{ processInstance?.startUser?.nickname }}
-          </div>
-          <div class="text-#878c93"> {{ formatDate(processInstance.startTime) }} 提交 </div>
-        </div> -->
+        <ProcessDetailHeader
+          :title="processInstance.name"
+          :submitter="processInstance.startUser?.nickname"
+          :avatar="processInstance.startUser?.avatar"
+          :submitted-at="formatDate(processInstance.startTime)"
+          :status="processInstance.status"
+          :word-target="{ id }"
+          :download-disabled="processInstanceLoading || !processInstance.id"
+        />
 
         <el-tabs v-model="activeTab" @tab-change="handleTabChange">
           <el-tab-pane label="办理单" name="form">
@@ -270,8 +206,6 @@
 </template>
 <script lang="ts" setup>
 import { formatDate } from '@/utils/formatTime'
-import download from '@/utils/download'
-import { DICT_TYPE } from '@/utils/dict'
 import { BpmModelType, BpmModelFormType } from '@/utils/constants'
 import { setConfAndFields2 } from '@/utils/formCreate'
 import { registerComponent } from '@/utils/routerHelper'
@@ -281,6 +215,7 @@ import * as ProcessInstanceApi from '@/api/bpm/processInstance'
 import * as UserApi from '@/api/system/user'
 import { useRouter } from 'vue-router'
 import { useTagsViewStore } from '@/store/modules/tagsView'
+import ProcessDetailHeader from './ProcessDetailHeader.vue'
 import ProcessInstanceBpmnViewer from './ProcessInstanceBpmnViewer.vue'
 import ProcessInstanceSimpleViewer from './ProcessInstanceSimpleViewer.vue'
 import ProcessInstanceTaskList from './ProcessInstanceTaskList.vue'
@@ -629,29 +564,6 @@ const handlePrint = async () => {
   printRef.value.open(props.id)
 }
 
-/** OnlyOffice 编辑/打印 */
-const onlyOfficeRef = ref()
-const handleOnlyOffice = () => {
-  const url = router.resolve({ path: '/office-editor', query: { id: props.id } }).href
-  window.open(url, '_blank')
-}
-
-/** 下载阅办单 */
-const downloadLoading = ref(false)
-const handleDownloadReviewSheet = async () => {
-  if (downloadLoading.value) return
-  downloadLoading.value = true
-  try {
-    const data = await ProcessInstanceApi.downloadProcessInstancePrintWord(props.id)
-    const name = String(processInstance.value.name || props.id).replace(/[\\/:*?"<>|]/g, '_')
-    download.word(data, `${name}_阅办单.docx`)
-  } catch {
-    message.error('阅办单下载失败，请稍后重试')
-  } finally {
-    downloadLoading.value = false
-  }
-}
-
 /** 当前的 Tab */
 const activeTab = ref('form')
 
@@ -682,23 +594,6 @@ onMounted(async () => {
   userOptions.value = await UserApi.getSimpleUserList()
 })
 
-let detailPaddingStyle: HTMLStyleElement | undefined
-const applyDetailPadding = () => {
-  if (!detailPaddingStyle) {
-    detailPaddingStyle = document.createElement('style')
-    detailPaddingStyle.textContent = ':root { --app-content-padding: 5px !important; }'
-  }
-  if (!detailPaddingStyle.isConnected) document.head.appendChild(detailPaddingStyle)
-}
-const removeDetailPadding = () => {
-  detailPaddingStyle?.remove()
-}
-
-// 缓存页面切走后停止影响全局布局，返回时恢复办理页样式。
-onMounted(applyDetailPadding)
-onActivated(applyDetailPadding)
-onDeactivated(removeDetailPadding)
-onUnmounted(removeDetailPadding)
 </script>
 
 <style lang="scss" scoped>
@@ -743,41 +638,6 @@ $process-header-height: 73px;
 
 .audit-status-icon {
   pointer-events: none;
-}
-
-.process-detail-header {
-  position: relative;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  padding-right: 130px;
-}
-
-.process-detail-title {
-  min-width: 0;
-  margin-right: 10px;
-  margin-bottom: 5px;
-  overflow: hidden;
-  font-size: 26px;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.process-detail-meta {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  height: 35px;
-  margin-right: 10px;
-  font-size: 13px;
-  gap: 20px;
-}
-
-.process-print-button {
-  flex-shrink: 0;
-  margin-left: 15px;
 }
 
 .form-box {

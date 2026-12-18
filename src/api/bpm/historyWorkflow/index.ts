@@ -81,11 +81,17 @@ export type HistoryWorkflowDetail = {
   attachments?: HistoryWorkflowAttachment[]
 }
 
+export type HistoryWorkflowParams = { processInstanceId?: string; projectId?: string }
+
 export const HistoryWorkflowApi = {
-  getDetail: async (params: { processInstanceId?: string; projectId?: string }) => {
+  getDetail: async (params: HistoryWorkflowParams) => {
     return await request.get<HistoryWorkflowDetail>({
       url: '/bpm/history-workflow/detail',
       params
     })
-  }
+  },
+  getPrintWordFile: (params: HistoryWorkflowParams) =>
+    request.get<string>({ url: '/bpm/history-workflow/get-print-word-file', params }),
+  downloadPrintWord: (params: HistoryWorkflowParams) =>
+    request.download<Blob>({ url: '/bpm/history-workflow/get-print-word', params })
 }

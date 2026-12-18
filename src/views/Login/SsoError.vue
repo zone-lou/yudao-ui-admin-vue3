@@ -32,6 +32,7 @@ const router = useRouter()
 const errorMap: Record<string, string> = {
   // 原始系统前端错误
   user_not_found: '未匹配到系统用户，请联系管理员开通权限',
+  user_mobile_conflict: '该手机号关联多个账号，请联系管理员核对处理',
   user_disabled: '您的账号已被禁用，无法登录',
   no_ticket: '登录票据缺失，请重新从门户发起登录',
   exchange_failed: '票据兑换超时或失效，请重试',
@@ -42,7 +43,6 @@ const errorMap: Record<string, string> = {
   token_format_error: '授权回调失败：Token 格式非法',
   token_decode_error: '授权回调失败：Token 解析异常',
   phone_number_not_found: '登录失败：未能从授权信息中获取您的手机号，请联系系统管理员',
-  user_create_failed: '登录失败：系统为您创建账号失败，请联系管理员',
   sso_exception: '单点登录服务发生未知异常，请稍后重试',
 
   default: '未知登录错误'
