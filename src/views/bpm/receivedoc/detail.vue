@@ -1,49 +1,25 @@
 <template>
   <div id="printDivTag">
     <div class="oa-container">
+      <TaskCommentAttachments
+        ref="taskAttachmentsRef"
+        doc-type="RECEIVE_DOC"
+        :doc-id="currentDocId"
+        :task-id="props.taskId"
+        :node-name="props.currentNode?.name"
+        :can-upload="canUploadTaskAttach"
+        :history-mode="props.historyMode"
+        :initial-attachments="props.attachments"
+        @loaded="processActivityNodes"
+      />
       <div
-        v-if="
-          canEditReceiveInfo ||
-          [
-            '拟办',
-            '发起',
-            '局长',
-            '主要领导',
-            '领导意见',
-            '分管领导',
-            '局领导',
-            '阅办',
-            '全局阅',
-            '科室',
-            '办公室转发',
-            '办公室确认',
-            '主办',
-            '协办'
-          ].some((key) => isEditable(key))
-        "
+        v-if="showEditToolbar"
         class="print-hide-row edit-toolbar"
         style="gap: 12px"
       >
         <CommentTemplatePicker
           ref="commentTemplatePickerRef"
-          v-if="
-            [
-              '拟办',
-              '发起',
-              '局长',
-              '主要领导',
-              '领导意见',
-              '分管领导',
-              '局领导',
-              '阅办',
-              '全局阅',
-              '科室',
-              '办公室转发',
-              '办公室确认',
-              '主办',
-              '协办'
-            ].some((key) => isEditable(key))
-          "
+          v-if="hasEditableOpinion"
           v-model="currentOpinion"
           :task-id="props.taskId"
         />
@@ -275,7 +251,7 @@
                 :key="index"
                 class="mb-5px"
               >
-                <div>
+                <div class="opinion-row-box">
                   <span class="font-bold" v-if="info.name">【{{ info.name }}】</span>
                   <span
                     v-if="(info.name || '').includes('主办')"
@@ -287,6 +263,18 @@
                   <span class="text-sm text-gray-400 ml-2" v-if="info.endTime">{{
                     formatDate(info.endTime)
                   }}</span>
+                  <div
+                    v-if="getRowAttachCount(info) > 0"
+                    class="opinion-side-actions print-hide-row"
+                  >
+                    <el-button
+                      type="primary"
+                      size="small"
+                      @click="showRowAttachments(info)"
+                    >
+                      附件({{ getRowAttachCount(info) }})
+                    </el-button>
+                  </div>
                 </div>
               </div>
             </td>
@@ -311,7 +299,30 @@
               />
             </td>
             <td class="center-text data-text">
-              {{ formatDate(new Date()) }}
+              <div class="task-date-cell">
+                <span>{{ formatDate(new Date()) }}</span>
+                <div v-if="canUploadTaskAttach" class="opinion-side-actions print-hide-row">
+                  <el-upload
+                    action="#"
+                    :http-request="handleTaskUpload"
+                    :show-file-list="false"
+                    multiple
+                  >
+                    <el-button type="primary" plain size="small" :loading="isTaskUploading">
+                      <Icon v-if="!isTaskUploading" icon="ep:upload" class="mr-1" />
+                      {{ isTaskUploading ? '上传中' : '上传附件' }}
+                    </el-button>
+                  </el-upload>
+                  <el-button
+                    v-if="getActiveAttachCount() > 0"
+                    type="primary"
+                    size="small"
+                    @click="showActiveAttachments"
+                  >
+                    附件({{ getActiveAttachCount() }})
+                  </el-button>
+                </div>
+              </div>
             </td>
           </tr>
           <tr
@@ -328,7 +339,21 @@
               {{ info.comment }}
             </td>
             <td class="center-text data-text">
-              {{ formatDate(info.endTime) }}
+              <div class="task-date-cell">
+                <span>{{ formatDate(info.endTime) }}</span>
+                <div
+                  v-if="getRowAttachCount(info) > 0"
+                  class="opinion-side-actions print-hide-row"
+                >
+                  <el-button
+                    type="primary"
+                    size="small"
+                    @click="showRowAttachments(info)"
+                  >
+                    附件({{ getRowAttachCount(info) }})
+                  </el-button>
+                </div>
+              </div>
             </td>
           </tr>
 
@@ -363,7 +388,30 @@
               />
             </td>
             <td class="center-text data-text">
-              {{ formatDate(new Date()) }}
+              <div class="task-date-cell">
+                <span>{{ formatDate(new Date()) }}</span>
+                <div v-if="canUploadTaskAttach" class="opinion-side-actions print-hide-row">
+                  <el-upload
+                    action="#"
+                    :http-request="handleTaskUpload"
+                    :show-file-list="false"
+                    multiple
+                  >
+                    <el-button type="primary" plain size="small" :loading="isTaskUploading">
+                      <Icon v-if="!isTaskUploading" icon="ep:upload" class="mr-1" />
+                      {{ isTaskUploading ? '上传中' : '上传附件' }}
+                    </el-button>
+                  </el-upload>
+                  <el-button
+                    v-if="getActiveAttachCount() > 0"
+                    type="primary"
+                    size="small"
+                    @click="showActiveAttachments"
+                  >
+                    附件({{ getActiveAttachCount() }})
+                  </el-button>
+                </div>
+              </div>
             </td>
           </tr>
           <tr
@@ -393,7 +441,21 @@
               {{ info.comment }}
             </td>
             <td class="center-text data-text">
-              {{ formatDate(info.endTime) }}
+              <div class="task-date-cell">
+                <span>{{ formatDate(info.endTime) }}</span>
+                <div
+                  v-if="getRowAttachCount(info) > 0"
+                  class="opinion-side-actions print-hide-row"
+                >
+                  <el-button
+                    type="primary"
+                    size="small"
+                    @click="showRowAttachments(info)"
+                  >
+                    附件({{ getRowAttachCount(info) }})
+                  </el-button>
+                </div>
+              </div>
             </td>
           </tr>
           <!-- 领导意见 -->
@@ -416,7 +478,30 @@
               />
             </td>
             <td class="center-text data-text">
-              {{ formatDate(new Date()) }}
+              <div class="task-date-cell">
+                <span>{{ formatDate(new Date()) }}</span>
+                <div v-if="canUploadTaskAttach" class="opinion-side-actions print-hide-row">
+                  <el-upload
+                    action="#"
+                    :http-request="handleTaskUpload"
+                    :show-file-list="false"
+                    multiple
+                  >
+                    <el-button type="primary" plain size="small" :loading="isTaskUploading">
+                      <Icon v-if="!isTaskUploading" icon="ep:upload" class="mr-1" />
+                      {{ isTaskUploading ? '上传中' : '上传附件' }}
+                    </el-button>
+                  </el-upload>
+                  <el-button
+                    v-if="getActiveAttachCount() > 0"
+                    type="primary"
+                    size="small"
+                    @click="showActiveAttachments"
+                  >
+                    附件({{ getActiveAttachCount() }})
+                  </el-button>
+                </div>
+              </div>
             </td>
           </tr>
           <tr
@@ -433,7 +518,21 @@
               {{ info.comment }}
             </td>
             <td class="center-text data-text">
-              {{ formatDate(info.endTime) }}
+              <div class="task-date-cell">
+                <span>{{ formatDate(info.endTime) }}</span>
+                <div
+                  v-if="getRowAttachCount(info) > 0"
+                  class="opinion-side-actions print-hide-row"
+                >
+                  <el-button
+                    type="primary"
+                    size="small"
+                    @click="showRowAttachments(info)"
+                  >
+                    附件({{ getRowAttachCount(info) }})
+                  </el-button>
+                </div>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -445,8 +544,13 @@
 <script setup lang="ts">
 import { formatTaskOpinion } from '@/utils/bpmOpinion'
 import { useTaskOpinionDraft } from '@/hooks/bpm/useTaskOpinionDraft'
-import { selectOpinionTasks } from '@/hooks/bpm/taskOpinion'
+import {
+  selectOpinionTasks,
+  collectTaskAttachmentIds,
+  collectActiveTaskAttachmentIds
+} from '@/hooks/bpm/taskOpinion'
 import CommentTemplatePicker from '@/components/CommentTemplatePicker/index.vue'
+import TaskCommentAttachments from '@/views/bpm/components/TaskCommentAttachments.vue'
 import { getStrDictOptions, DICT_TYPE } from '@/utils/dict'
 import * as ReceiveDocApi from '@/api/bpm/receivedoc'
 import { dateUtil } from '@/utils/dateUtil'
@@ -493,9 +597,38 @@ const detailData = ref({
 })
 const fileList = ref<any[]>([])
 const commentTemplatePickerRef = ref<InstanceType<typeof CommentTemplatePicker>>()
+const taskAttachmentsRef = ref<InstanceType<typeof TaskCommentAttachments>>()
 const currentOpinion = useTaskOpinionDraft(() => props.taskId, () => props.activityNodes || []) // 当前正在填写的办理意见
 const fileViewBaseUrl = ref('')
 const RECEIVE_REGISTER_TASK_ID = 'Activity_04ykbd0'
+const RECEIVE_UPLOAD_NODE_IDS = new Set([
+  'Activity_1bm8630', // 局领导批示/分管领导批示
+  'Activity_1cex8tj', // 主办科室
+  'Activity_1hm504n', // 全局阅
+  'Activity_093fgmu', // 全局阅
+  'Activity_06khbtu' // 领导意见
+])
+const RECEIVE_NO_UPLOAD_NODE_IDS = new Set([
+  RECEIVE_REGISTER_TASK_ID, // 来文登记
+  'Activity_1m15g69', // 主任拟办
+  'Activity_1iehl4q' // 局长批示
+])
+const EDITABLE_OPINION_KEYS = [
+  '拟办',
+  '发起',
+  '局长',
+  '主要领导',
+  '领导意见',
+  '分管领导',
+  '局领导',
+  '阅办',
+  '全局阅',
+  '科室',
+  '办公室转发',
+  '办公室确认',
+  '主办',
+  '协办'
+]
 
 // 审批意见分类
 const nibanList = ref<any[]>([]) // 拟办
@@ -523,6 +656,49 @@ const isReceiveRegisterNode = computed(() => {
 })
 
 const canEditReceiveInfo = computed(() => Boolean(props.taskId && isReceiveRegisterNode.value))
+const hasEditableOpinion = computed(() => EDITABLE_OPINION_KEYS.some((key) => isEditable(key)))
+const currentDocId = computed(() => {
+  const loadedId = Number((detailData.value as any)?.id)
+  if (Number.isSafeInteger(loadedId) && loadedId > 0) return loadedId
+  const fallbackId = Number(props.id || query.id)
+  return Number.isSafeInteger(fallbackId) && fallbackId > 0 ? fallbackId : undefined
+})
+const canUploadTaskAttach = computed(() => {
+  if (props.historyMode || !props.taskId) return false
+  const nodeId = String(props.currentNode?.id || '')
+  const nodeName = String(props.currentNode?.name || '')
+  if (RECEIVE_NO_UPLOAD_NODE_IDS.has(nodeId)) return false
+  if (
+    nodeName.includes('收文登记') ||
+    nodeName.includes('来文登记') ||
+    nodeName.includes('拟办') ||
+    nodeName.includes('发起') ||
+    (nodeName.includes('局长') && !nodeName.includes('分管')) ||
+    nodeName.includes('主要领导') ||
+    nodeName.includes('办公室转发') ||
+    nodeName.includes('办公室确认')
+  ) {
+    return false
+  }
+  if (RECEIVE_UPLOAD_NODE_IDS.has(nodeId)) return true
+  return ['分管领导', '局领导', '主办', '协办', '全局阅', '阅办', '科室', '领导意见'].some(
+    (keyword) => nodeName.includes(keyword)
+  )
+})
+const showEditToolbar = computed(() => canEditReceiveInfo.value || hasEditableOpinion.value)
+const handleTaskUpload = (options: any) => taskAttachmentsRef.value?.upload(options)
+const isTaskUploading = computed(() => (taskAttachmentsRef.value?.uploading || 0) > 0)
+const activeAttachTaskIds = computed(() =>
+  collectActiveTaskAttachmentIds(props.activityNodes, props.taskId)
+)
+const getActiveAttachCount = () => taskAttachmentsRef.value?.count(activeAttachTaskIds.value) || 0
+const showActiveAttachments = () => taskAttachmentsRef.value?.show(activeAttachTaskIds.value)
+const getRowAttachCount = (info: any) =>
+  info?.isPlaceholder
+    ? 0
+    : taskAttachmentsRef.value?.count(info?.attachmentTaskIds || info?.taskId) || 0
+const showRowAttachments = (info: any) =>
+  taskAttachmentsRef.value?.show(info?.attachmentTaskIds || info?.taskId)
 
 const handleEditReceiveInfo = () => {
   const queryId = props.id || query.id
@@ -539,10 +715,16 @@ const handleEditReceiveInfo = () => {
 
 /** 暴露给父组件的方法：获取当前填写的意见 */
 const getOpinion = () => {
+  taskAttachmentsRef.value?.validateUploading()
   if (isReceiveRegisterNode.value) {
     return undefined
   }
   return currentOpinion.value
+}
+
+const getFormValues = async () => {
+  taskAttachmentsRef.value?.validateUploading()
+  return {}
 }
 
 /** 确保列表至少有 minRows 行空数据 */
@@ -626,16 +808,20 @@ const processActivityNodes = () => {
     // 取消、退回等流转原因不作为阅办单的正式办理意见。
     if (task.status != null && task.status !== 2) return
 
-    if (task.reason) {
+    const attachmentTaskIds = collectTaskAttachmentIds(props.activityNodes, task, node.id)
+    const hasTaskAttach = (taskAttachmentsRef.value?.count(attachmentTaskIds) || 0) > 0
+    if (task.reason || hasTaskAttach) {
       const name = node.name || ''
       if (name.includes('收文登记') || name.includes('来文登记')) {
         return
       }
       const info = {
         name: name,
-        comment: formatTaskOpinion(task.reason),
+        comment: task.reason ? formatTaskOpinion(task.reason) : '',
         assigneeUser: task.assigneeUser,
-        endTime: node.endTime || task.endTime // 优先使用节点的结束时间，或者任务的结束时间
+        endTime: node.endTime || task.endTime, // 优先使用节点的结束时间，或者任务的结束时间
+        taskId: String(task.id || ''),
+        attachmentTaskIds
       }
 
       if (name.includes('拟办') || name.includes('发起')) {
@@ -715,7 +901,7 @@ const handleDownload = async (file: any) => {
   }
 }
 
-defineExpose({ open: getInfo, getOpinion })
+defineExpose({ open: getInfo, getOpinion, getFormValues })
 
 onMounted(() => {
   getInfo()
@@ -741,15 +927,42 @@ onMounted(() => {
 
 /* stylelint-disable-next-line selector-id-pattern */
 #printDivTag .oa-container {
+  position: relative;
   width: 1040px !important; /* 参照A4纸宽度微调放大 */
   max-width: 100% !important;
   min-height: 1123px !important; /* 参照A4高度比例 */
   padding: 40px 45px !important; /* 适当减小左右留白，扩充表格实际可用宽度 */
   margin: 20px auto !important;
+  overflow: visible;
   font-family: SimSun, 'Songti SC', STSong, serif;
   background-color: #fff;
   box-shadow: 0 4px 16px rgb(0 0 0 / 15%) !important;
   box-sizing: border-box !important;
+}
+
+.opinion-row-box {
+  position: relative;
+  width: 100%;
+}
+
+.task-date-cell {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+}
+
+.opinion-side-actions {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 72px);
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  transform: translateY(-50%);
 }
 
 /* stylelint-disable-next-line selector-id-pattern */

@@ -663,6 +663,7 @@ import { useTagsViewStore } from '@/store/modules/tagsView'
 import * as DefinitionApi from '@/api/bpm/definition'
 import BpmOperationGuide from '@/components/BpmOperationGuide/index.vue'
 import { XzssApi } from '@/api/bpm/xzss'
+import { CommentAttachApi } from '@/api/bpm/commentattach'
 import { DICT_TYPE, getDictOptions } from '@/utils/dict'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -700,6 +701,7 @@ const handleTdZlChange = () => {
 const formLoading = ref(false)
 const formRef = ref()
 const uploadFileRef = ref()
+const attachLoaded = ref(!isEditMode.value)
 
 const sendDialogRef = ref()
 
@@ -850,14 +852,15 @@ const selectSs = (row: any) => {
   ssSelectVisible.value = false
 }
 
+const hasUploadingFile = () => {
+  const rawFileList = uploadFileRef.value?.fileList || []
+  return rawFileList.some((file: any) => file.status === 'ready' || file.status === 'uploading')
+}
+
 // 顶部发送按钮点击处理
 const handleSendClick = async () => {
   // 1. 校验文件上传状态
-  const rawFileList = uploadFileRef.value?.fileList || []
-  const isUploading = rawFileList.some(
-    (file: any) => file.status === 'ready' || file.status === 'uploading'
-  )
-  if (isUploading) {
+  if (hasUploadingFile()) {
     message.warning('还有文件正在上传中，请稍后提交')
     return
   }
@@ -888,8 +891,10 @@ const submitForm = async (submitData: { nextNodeAssignees: any; variables: any; 
       const result = await XzssApi.saveXzss(data)
       data.id = result.id
       data.processInstanceId = result.processInstanceId
+      await XzssApi.createFlowXzss({ ...data, fileList: undefined })
+    } else {
+      await XzssApi.createFlowXzss(data)
     }
-    await XzssApi.createFlowXzss(data)
     message.success('行政诉讼申请发起成功')
 
     sendDialogRef.value.close()
@@ -908,29 +913,27 @@ const submitForm = async (submitData: { nextNodeAssignees: any; variables: any; 
 const buildRequestData = () => {
   const data = { ...formData.value } as any
   data.otherRelatedInfo = JSON.stringify(docList.value)
+  if (isEditMode.value && !attachLoaded.value) {
+    data.fileList = undefined
+    return data
+  }
   const rawFileList = uploadFileRef.value?.fileList || []
   data.fileList = rawFileList
-    .filter((item: any) => item.status === 'success' || item.id)
+    .filter((item: any) => item.status === 'success' || item.commentAttachId)
     .map((item: any) => {
-      let fileId = undefined
       let fileName = item.name
       let fileUrl = item.url
 
       if (item.response?.data) {
         const fileResponse = item.response.data
-        fileId =
-          typeof fileResponse === 'object' && fileResponse !== null ? fileResponse.id : fileResponse
         fileName =
           typeof fileResponse === 'object' && fileResponse !== null
             ? fileResponse.name || item.name
             : item.name
         fileUrl =
           typeof fileResponse === 'object' && fileResponse !== null
-            ? fileResponse.url || item.url
+            ? fileResponse.url || fileResponse.filepath || fileResponse.path || item.url
             : item.url
-      } else if (item.id) {
-        fileId = item.id
-        fileName = item.name
       }
 
       let extension = ''
@@ -939,7 +942,7 @@ const buildRequestData = () => {
       }
 
       return {
-        id: fileId,
+        id: item.commentAttachId ?? undefined,
         filename: fileName,
         filepath: fileUrl,
         fileextension: extension
@@ -950,6 +953,10 @@ const buildRequestData = () => {
 }
 
 const handleSave = async () => {
+  if (hasUploadingFile()) {
+    message.warning('还有文件正在上传中，请稍后保存')
+    return
+  }
   if (!formRef.value || !(await formRef.value.validate().catch(() => false))) return
   formLoading.value = true
   try {
@@ -1019,6 +1026,7 @@ onMounted(async () => {
 
   const businessId = Number(props.businessId || route.query.businessId)
   if (businessId) {
+    attachLoaded.value = false
     formLoading.value = true
     try {
       const detail: any = await XzssApi.getXzss(businessId)
@@ -1032,6 +1040,33 @@ onMounted(async () => {
         ? detail.otherRelatedInfo
         : JSON.parse(detail.otherRelatedInfo || '[]')
       if (!docList.value.length) docList.value = [{ docName: '', docDate: '', docContent: '' }]
+
+      if (detail?.xmGuid) {
+        try {
+          const allAttach = await CommentAttachApi.getAttachListByDoc({
+            docId: String(detail.xmGuid),
+            docType: 'XZSS'
+          })
+          const baseFiles = (allAttach || [])
+            .filter((item: any) => !item.taskId && !item.task_id)
+            .map((item: any) => ({
+              name: item.filename || item.fileName || '附件',
+              url: item.fileUrl || item.filepath || item.filePath || '',
+              status: 'success',
+              commentAttachId: item.id
+            }))
+          await nextTick()
+          if (uploadFileRef.value) {
+            uploadFileRef.value.fileList = baseFiles
+          }
+          attachLoaded.value = true
+        } catch (err) {
+          console.error('加载诉讼基础附件失败:', err)
+          attachLoaded.value = false
+        }
+      } else {
+        attachLoaded.value = true
+      }
     } finally {
       formLoading.value = false
     }
@@ -1040,6 +1075,10 @@ onMounted(async () => {
 
 const getFormValues = async () => {
   if (!props.embedded) return {}
+  if (hasUploadingFile()) {
+    message.warning('还有文件正在上传中，请稍后提交')
+    throw new Error('还有文件正在上传中')
+  }
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) {
     message.warning('请检查并完善登记信息必填项')

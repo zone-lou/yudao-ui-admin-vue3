@@ -1,11 +1,27 @@
 <template>
   <div class="oa-container">
+    <TaskCommentAttachments
+      ref="taskAttachmentsRef"
+      doc-type="CONFFLOW"
+      :doc-id="currentDocId"
+      :task-id="props.taskId"
+      :node-name="props.currentNode?.name"
+      :can-upload="canUploadTaskAttach"
+      :history-mode="props.historyMode"
+      :initial-attachments="props.attachments"
+      @loaded="processActivityNodes"
+    />
     <div
-      v-if="canEditConferenceInfo || ['科室负责人', '分管领导', '局领导', '局长', '主要领导'].some((key) => isEditable(key))"
+      v-if="showEditToolbar"
       class="print-hide-row edit-toolbar"
       style="gap: 12px"
     >
-      <CommentTemplatePicker ref="commentTemplatePickerRef" v-if="['科室负责人', '分管领导', '局领导', '局长', '主要领导'].some((key) => isEditable(key))" v-model="currentOpinion" :task-id="props.taskId" />
+      <CommentTemplatePicker
+        ref="commentTemplatePickerRef"
+        v-if="hasEditableOpinion"
+        v-model="currentOpinion"
+        :task-id="props.taskId"
+      />
       <el-button
         v-if="canEditConferenceInfo"
         type="primary"
@@ -87,19 +103,81 @@
         <tr v-if="isEditable('科室负责人')">
           <td class="label-cell" rowspan="2">科室负责人审核</td>
           <td colspan="3" class="h-medium data-text" style="padding: 10px">
-            <el-input
-              v-model="currentOpinion"
-              @dblclick="commentTemplatePickerRef?.open()"
-              type="textarea"
-              :rows="3"
-              placeholder="请输入您的意见"
-              class="w-full h-full"
-            />
+            <div
+              v-for="(item, index) in deptHeadList"
+              :key="'dept-prev-' + index"
+              class="opinion-row-box min-h-[24px] mb-2"
+            >
+              <div>{{ item.comment }}</div>
+              <div
+                v-if="getRowAttachCount(item) > 0"
+                class="opinion-side-actions print-hide-row"
+              >
+                <el-button
+                  type="primary"
+                  size="small"
+                  @click="showRowAttachments(item)"
+                >
+                  附件({{ getRowAttachCount(item) }})
+                </el-button>
+              </div>
+            </div>
+            <div class="opinion-row-box">
+              <el-input
+                v-model="currentOpinion"
+                @dblclick="commentTemplatePickerRef?.open()"
+                type="textarea"
+                :rows="3"
+                placeholder="请输入您的意见"
+                class="w-full h-full"
+              />
+              <div v-if="canUploadTaskAttach" class="opinion-side-actions print-hide-row">
+                <el-upload
+                  action="#"
+                  :http-request="handleTaskUpload"
+                  :show-file-list="false"
+                  multiple
+                >
+                  <el-button type="primary" plain size="small" :loading="isTaskUploading">
+                    <Icon v-if="!isTaskUploading" icon="ep:upload" class="mr-1" />
+                    {{ isTaskUploading ? '上传中' : '上传附件' }}
+                  </el-button>
+                </el-upload>
+                <el-button
+                  v-if="getActiveAttachCount() > 0"
+                  type="primary"
+                  size="small"
+                  @click="showActiveAttachments"
+                >
+                  附件({{ getActiveAttachCount() }})
+                </el-button>
+              </div>
+            </div>
           </td>
         </tr>
-        <tr v-else-if="deptHeadContent || deptHeadHandler">
+        <tr v-else-if="deptHeadList.length > 0">
           <td class="label-cell" rowspan="2">科室负责人审核</td>
-          <td colspan="3" style="height: 50px; padding: 10px">{{ deptHeadContent }}</td>
+          <td colspan="3" style="height: 50px; padding: 10px">
+            <div
+              v-for="(item, index) in deptHeadList"
+              :key="'dept-' + index"
+              class="opinion-row-box min-h-[24px] mb-1"
+            >
+              <div>{{ item.comment }}</div>
+              <div
+                v-if="getRowAttachCount(item) > 0"
+                class="opinion-side-actions print-hide-row"
+              >
+                <el-button
+                  type="primary"
+                  size="small"
+                  @click="showRowAttachments(item)"
+                >
+                  附件({{ getRowAttachCount(item) }})
+                </el-button>
+              </div>
+            </div>
+          </td>
         </tr>
         <tr v-else>
           <!-- 如果没有科室负责人节点意见且当前不可编辑，保持空行 -->
@@ -142,7 +220,7 @@
                   <td class="sub-header" style="width: 20%">办理人员</td>
                   <td class="sub-header" style="width: 20%">办理日期</td>
                 </tr>
-                <tr v-if="isEditable('分管领导') || isEditable('局领导')">
+                <tr v-if="isEditable('分管领导') || isEditable('局领导')" class="print-hide-row">
                   <td class="sub-content" style="padding: 4px 8px">
                     <el-input
                       v-model="currentOpinion"
@@ -156,7 +234,33 @@
                     {{ userStore.getUser.nickname }}
                   </td>
                   <td class="sub-content" style="text-align: center; vertical-align: middle">
-                    {{ formatDate(new Date()) }}
+                    <div class="task-date-cell">
+                      <span>{{ formatDate(new Date()) }}</span>
+                      <div
+                        v-if="canUploadTaskAttach"
+                        class="opinion-side-actions nested-side-actions print-hide-row"
+                      >
+                        <el-upload
+                          action="#"
+                          :http-request="handleTaskUpload"
+                          :show-file-list="false"
+                          multiple
+                        >
+                          <el-button type="primary" plain size="small" :loading="isTaskUploading">
+                            <Icon v-if="!isTaskUploading" icon="ep:upload" class="mr-1" />
+                            {{ isTaskUploading ? '上传中' : '上传附件' }}
+                          </el-button>
+                        </el-upload>
+                        <el-button
+                          v-if="getActiveAttachCount() > 0"
+                          type="primary"
+                          size="small"
+                          @click="showActiveAttachments"
+                        >
+                          附件({{ getActiveAttachCount() }})
+                        </el-button>
+                      </div>
+                    </div>
                   </td>
                 </tr>
                 <tr v-for="(item, index) in deputyLeaderList" :key="index">
@@ -164,9 +268,23 @@
                   <td class="sub-content" style="text-align: center">{{
                     item.assigneeUser?.nickname
                   }}</td>
-                  <td class="sub-content" style="text-align: center">{{
-                    formatDate(item.endTime)
-                  }}</td>
+                  <td class="sub-content" style="text-align: center">
+                    <div class="task-date-cell">
+                      <span>{{ formatDate(item.endTime) }}</span>
+                      <div
+                        v-if="getRowAttachCount(item) > 0"
+                        class="opinion-side-actions nested-side-actions print-hide-row"
+                      >
+                        <el-button
+                          type="primary"
+                          size="small"
+                          @click="showRowAttachments(item)"
+                        >
+                          附件({{ getRowAttachCount(item) }})
+                        </el-button>
+                      </div>
+                    </div>
+                  </td>
                 </tr>
                 <!-- 当既不可编辑，也没有数据时，兜底显示一行空行 -->
                 <tr
@@ -188,19 +306,81 @@
         <tr v-if="isEditable('局长') || isEditable('主要领导')">
           <td class="label-cell" rowspan="2">局长阅签</td>
           <td colspan="3" class="h-medium data-text" style="padding: 10px">
-            <el-input
-              v-model="currentOpinion"
-              @dblclick="commentTemplatePickerRef?.open()"
-              type="textarea"
-              :rows="3"
-              placeholder="请输入局长批示"
-              class="w-full h-full"
-            />
+            <div
+              v-for="(item, index) in directorList"
+              :key="'dir-prev-' + index"
+              class="opinion-row-box min-h-[24px] mb-2"
+            >
+              <div>{{ item.comment }}</div>
+              <div
+                v-if="getRowAttachCount(item) > 0"
+                class="opinion-side-actions print-hide-row"
+              >
+                <el-button
+                  type="primary"
+                  size="small"
+                  @click="showRowAttachments(item)"
+                >
+                  附件({{ getRowAttachCount(item) }})
+                </el-button>
+              </div>
+            </div>
+            <div class="opinion-row-box">
+              <el-input
+                v-model="currentOpinion"
+                @dblclick="commentTemplatePickerRef?.open()"
+                type="textarea"
+                :rows="3"
+                placeholder="请输入局长批示"
+                class="w-full h-full"
+              />
+              <div v-if="canUploadTaskAttach" class="opinion-side-actions print-hide-row">
+                <el-upload
+                  action="#"
+                  :http-request="handleTaskUpload"
+                  :show-file-list="false"
+                  multiple
+                >
+                  <el-button type="primary" plain size="small" :loading="isTaskUploading">
+                    <Icon v-if="!isTaskUploading" icon="ep:upload" class="mr-1" />
+                    {{ isTaskUploading ? '上传中' : '上传附件' }}
+                  </el-button>
+                </el-upload>
+                <el-button
+                  v-if="getActiveAttachCount() > 0"
+                  type="primary"
+                  size="small"
+                  @click="showActiveAttachments"
+                >
+                  附件({{ getActiveAttachCount() }})
+                </el-button>
+              </div>
+            </div>
           </td>
         </tr>
-        <tr v-else-if="directorContent || directorHandler">
+        <tr v-else-if="directorList.length > 0">
           <td class="label-cell" rowspan="2">局长阅签</td>
-          <td colspan="3" style="height: 50px; padding: 10px">{{ directorContent }}</td>
+          <td colspan="3" style="height: 50px; padding: 10px">
+            <div
+              v-for="(item, index) in directorList"
+              :key="'dir-' + index"
+              class="opinion-row-box min-h-[24px] mb-1"
+            >
+              <div>{{ item.comment }}</div>
+              <div
+                v-if="getRowAttachCount(item) > 0"
+                class="opinion-side-actions print-hide-row"
+              >
+                <el-button
+                  type="primary"
+                  size="small"
+                  @click="showRowAttachments(item)"
+                >
+                  附件({{ getRowAttachCount(item) }})
+                </el-button>
+              </div>
+            </div>
+          </td>
         </tr>
         <tr v-else>
           <!-- 局长未审批时占位空行 -->
@@ -240,7 +420,13 @@
 <script setup lang="ts">
 import { formatTaskOpinion } from '@/utils/bpmOpinion'
 import { useTaskOpinionDraft } from '@/hooks/bpm/useTaskOpinionDraft'
+import {
+  selectOpinionTasks,
+  collectTaskAttachmentIds,
+  collectActiveTaskAttachmentIds
+} from '@/hooks/bpm/taskOpinion'
 import CommentTemplatePicker from '@/components/CommentTemplatePicker/index.vue'
+import TaskCommentAttachments from '@/views/bpm/components/TaskCommentAttachments.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { dateUtil } from '@/utils/dateUtil'
@@ -269,7 +455,20 @@ const detailLoading = ref(false)
 const detailData = ref<Partial<Confflow>>({})
 const userStore = useUserStore()
 const commentTemplatePickerRef = ref<InstanceType<typeof CommentTemplatePicker>>()
+const taskAttachmentsRef = ref<InstanceType<typeof TaskCommentAttachments>>()
 const currentOpinion = useTaskOpinionDraft(() => props.taskId, () => props.activityNodes || []) // 当前正在填写的办理意见
+
+const CONFFLOW_UPLOAD_NODE_IDS = new Set([
+  'Activity_1h0l7v8', // 科室负责人审核
+  'Activity_0zb91fz', // 科室分管领导阅签
+  'Activity_0v3nk6f', // 相关分管领导阅签
+  'Activity_1q3gsuj' // 局长阅签
+])
+const CONFFLOW_NO_UPLOAD_NODE_IDS = new Set([
+  'Activity_02rawmy', // 科室登记
+  'Activity_0q3ei99' // 相关科室阅办
+])
+const EDITABLE_OPINION_KEYS = ['科室负责人', '分管领导', '局领导', '局长', '主要领导']
 
 /** 格式化日期 */
 const formatDate = (val: any) => {
@@ -287,13 +486,31 @@ const content = computed(() => detailData.value.content)
 const situation = computed(() => detailData.value.situation)
 
 // Historical Opinions
-const deptHeadContent = ref('')
-const deptHeadHandler = ref('')
-const deptHeadDate = ref('')
+const deptHeadList = ref<any[]>([])
+const deptHeadHandler = computed(
+  () =>
+    (deptHeadList.value.length > 0
+      ? deptHeadList.value[deptHeadList.value.length - 1].assigneeUser?.nickname
+      : '') || ''
+)
+const deptHeadDate = computed(() =>
+  deptHeadList.value.length > 0
+    ? formatDate(deptHeadList.value[deptHeadList.value.length - 1].endTime)
+    : ''
+)
 
-const directorContent = ref('')
-const directorHandler = ref('')
-const directorDate = ref('')
+const directorList = ref<any[]>([])
+const directorHandler = computed(
+  () =>
+    (directorList.value.length > 0
+      ? directorList.value[directorList.value.length - 1].assigneeUser?.nickname
+      : '') || ''
+)
+const directorDate = computed(() =>
+  directorList.value.length > 0
+    ? formatDate(directorList.value[directorList.value.length - 1].endTime)
+    : ''
+)
 
 const deputyLeaderList = ref<any[]>([])
 
@@ -341,6 +558,7 @@ const getInfo = async () => {
 
 /** 暴露给父组件的方法：获取当前填写的意见 */
 const getOpinion = () => {
+  taskAttachmentsRef.value?.validateUploading()
   // 识别哪些节点名是属于要在“体现在表格内的节点”
   const inlineKeywords = ['科室负责人', '局长', '主要领导', '分管领导', '局领导']
   const nodeName = props.currentNode?.name || ''
@@ -352,10 +570,18 @@ const getOpinion = () => {
   return undefined
 }
 
+const getFormValues = async () => {
+  taskAttachmentsRef.value?.validateUploading()
+  return {}
+}
+
 /** 判断当前节点是否可编辑 */
 const isEditable = (keyword: string) => {
   if (!props.taskId) return false
   const nodeName = props.currentNode?.name || ''
+  if (keyword === '局长' && nodeName.includes('分管')) {
+    return false
+  }
   return nodeName.indexOf(keyword) !== -1
 }
 
@@ -364,6 +590,43 @@ const canEditConferenceInfo = computed(() =>
   !props.historyMode && Boolean(props.taskId) &&
   (props.currentNode?.id === 'Activity_02rawmy' || props.currentNode?.name === '科室登记')
 )
+const hasEditableOpinion = computed(() => EDITABLE_OPINION_KEYS.some((key) => isEditable(key)))
+const currentDocId = computed(() => {
+  const loadedId = Number(detailData.value?.id)
+  if (Number.isSafeInteger(loadedId) && loadedId > 0) return loadedId
+  const fallbackId = Number(props.id || query.id)
+  return Number.isSafeInteger(fallbackId) && fallbackId > 0 ? fallbackId : undefined
+})
+const canUploadTaskAttach = computed(() => {
+  if (props.historyMode || !props.taskId) return false
+  const nodeId = String(props.currentNode?.id || '')
+  const nodeName = String(props.currentNode?.name || '')
+  if (CONFFLOW_NO_UPLOAD_NODE_IDS.has(nodeId)) return false
+  if (
+    nodeName.includes('科室登记') ||
+    nodeName.includes('办公室') ||
+    nodeName.includes('相关科室') ||
+    nodeName.includes('阅办')
+  ) {
+    return false
+  }
+  if (CONFFLOW_UPLOAD_NODE_IDS.has(nodeId)) return true
+  return ['科室负责人', '分管领导', '局领导', '局长', '主要领导'].some((keyword) =>
+    nodeName.includes(keyword)
+  )
+})
+const showEditToolbar = computed(() => canEditConferenceInfo.value || hasEditableOpinion.value)
+const handleTaskUpload = (options: any) => taskAttachmentsRef.value?.upload(options)
+const isTaskUploading = computed(() => (taskAttachmentsRef.value?.uploading || 0) > 0)
+const activeAttachTaskIds = computed(() =>
+  collectActiveTaskAttachmentIds(props.activityNodes, props.taskId)
+)
+const getActiveAttachCount = () => taskAttachmentsRef.value?.count(activeAttachTaskIds.value) || 0
+const showActiveAttachments = () => taskAttachmentsRef.value?.show(activeAttachTaskIds.value)
+const getRowAttachCount = (item: any) =>
+  taskAttachmentsRef.value?.count(item?.attachmentTaskIds || item?.taskId) || 0
+const showRowAttachments = (item: any) =>
+  taskAttachmentsRef.value?.show(item?.attachmentTaskIds || item?.taskId)
 
 const handleEditConferenceInfo = () => {
   const id = props.id || query.id
@@ -382,52 +645,48 @@ const AUTO_REGISTER_REASONS = new Set(['系统自动完成来文登记', '提交
 
 /** 分类处理办理节点意见 */
 const processActivityNodes = () => {
+  deptHeadList.value = []
+  directorList.value = []
+  deputyLeaderList.value = []
+
   if (!props.activityNodes || props.activityNodes.length === 0) return
 
-  // 清空各列表
-  deputyLeaderList.value = []
-  const userId = userStore.getUser.id
+  const opinionTasks = selectOpinionTasks(props.activityNodes)
+  opinionTasks.forEach(({ node, task }) => {
+    if (AUTO_REGISTER_REASONS.has(task.reason)) {
+      return
+    }
+    if (task.status === 1) {
+      return // 处理中的任务不渲染到已完成列表里
+    }
+    if (task.status != null && task.status !== 2) return
 
-  props.activityNodes.forEach((node: any) => {
-    if (node.tasks && node.tasks.length > 0) {
-      node.tasks.forEach((task: any) => {
-        if (AUTO_REGISTER_REASONS.has(task.reason)) {
-          return
-        }
-        // 遇到进行中的自己节点，如果是草稿，就给 currentOpinion
-        if (task.status === 1) {
-          return // 处理中的任务不渲染到已完成列表里
-        }
+    const attachmentTaskIds = collectTaskAttachmentIds(props.activityNodes, task, node.id)
+    const hasTaskAttach = (taskAttachmentsRef.value?.count(attachmentTaskIds) || 0) > 0
+    if (task.reason || hasTaskAttach) {
+      const name = node.name || ''
+      const info = {
+        comment: task.reason ? formatTaskOpinion(task.reason) : '',
+        assigneeUser: task.assigneeUser,
+        endTime: node.endTime || task.endTime,
+        taskId: String(task.id || ''),
+        attachmentTaskIds
+      }
 
-        if (task.reason) {
-          const name = node.name || ''
-          const info = {
-            comment: formatTaskOpinion(task.reason),
-            assigneeUser: task.assigneeUser,
-            endTime: node.endTime || task.endTime
-          }
-          const setOpinion = (contentRef, handlerRef, dateRef) => {
-            contentRef.value = info.comment
-            handlerRef.value = info.assigneeUser?.nickname
-            dateRef.value = formatDate(info.endTime)
-          }
-
-          if (name.includes('科室负责人')) {
-            setOpinion(deptHeadContent, deptHeadHandler, deptHeadDate)
-          } else if (name.includes('局长') || name.includes('主要领导')) {
-            setOpinion(directorContent, directorHandler, directorDate)
-          } else if (name.includes('分管领导')) {
-            deputyLeaderList.value.push(info)
-          }
-        }
-      })
+      if (name.includes('科室负责人')) {
+        deptHeadList.value.push(info)
+      } else if (name.includes('分管领导') || name.includes('局领导')) {
+        deputyLeaderList.value.push(info)
+      } else if (name.includes('局长') || name.includes('主要领导')) {
+        directorList.value.push(info)
+      }
     }
   })
 }
 
 // 监听 activityNodes 变化
 watch(
-  () => props.activityNodes,
+  () => [props.activityNodes, props.taskId],
   () => {
     processActivityNodes()
   },
@@ -495,7 +754,7 @@ const handleDownload = async (file: any) => {
   }
 }
 
-defineExpose({ open: getInfo, getOpinion })
+defineExpose({ open: getInfo, getOpinion, getFormValues })
 
 onMounted(() => {
   getInfo()
@@ -510,21 +769,53 @@ onMounted(() => {
 }
 
 @media print {
-  .edit-toolbar {
-    display: none;
+  .edit-toolbar,
+  .print-hide-row {
+    display: none !important;
   }
 }
 
 .oa-container {
+  position: relative;
   width: 1040px !important;
   max-width: 100% !important;
   min-height: 1123px !important;
   padding: 40px 45px !important;
   margin: 20px auto !important;
+  overflow: visible;
   font-family: SimSun, 'Songti SC', STSong, serif;
   background-color: #fff;
   box-shadow: 0 4px 16px rgb(0 0 0 / 15%) !important;
   box-sizing: border-box !important;
+}
+
+.opinion-row-box {
+  position: relative;
+  width: 100%;
+}
+
+.task-date-cell {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+}
+
+.opinion-side-actions {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 72px);
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+.nested-side-actions {
+  left: calc(100% + 63px);
 }
 
 /* 标题样式 */

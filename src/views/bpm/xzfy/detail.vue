@@ -131,22 +131,11 @@
       <div id="printDivTag">
         <div class="oa-container" style="position: relative">
           <div
-            v-if="props.taskId"
+            v-if="props.taskId && hasInlineOpinionEditor"
             class="absolute print-hide-row flex items-center gap-3"
             style="top: 40px; right: 40px"
           >
-            <CommentTemplatePicker ref="commentTemplatePickerRef" v-if="['法规科交办', '局长', '分管局长', '相关单位', '法规科办理', '法规科人员办理', '科室'].some((key) => isEditable(key))" v-model="currentOpinion" :task-id="props.taskId" />
-            <el-upload
-              action="#"
-              :http-request="customUpload"
-              :show-file-list="false"
-              multiple
-              class="inline-block"
-            >
-              <el-button type="primary" plain size="small">
-                <Icon icon="ep:upload" class="mr-1" />上传附件
-              </el-button>
-            </el-upload>
+            <CommentTemplatePicker ref="commentTemplatePickerRef" v-model="currentOpinion" :task-id="props.taskId" />
           </div>
 
           <div class="doc-title">义乌市自然资源和规划局行政复议审批表</div>
@@ -198,52 +187,82 @@
               <tr>
                 <td class="label-cell">复议附件</td>
                 <td colspan="3" class="data-text" style="padding: 6px 8px">
-                  <div
-                    v-if="getBaseAttachCount() > 0"
-                    style="display: flex; flex-direction: column; gap: 8px; align-items: flex-start"
-                  >
+                  <div class="relative w-full">
                     <div
-                      v-for="(file, index) in allDocAttachments.filter((a) =>
-                        isBaseAttach(a.taskId)
-                      )"
-                      :key="index"
-                      style="display: flex; align-items: center; width: 100%"
+                      v-if="getBaseAttachCount() > 0"
+                      style="display: flex; flex-direction: column; gap: 8px; align-items: flex-start"
                     >
-                      <span
-                        class="mr-2 cursor-pointer"
-                        style="
-                          font-size: 14px;
-                          line-height: 1.5;
-                          color: #303133;
-                          word-break: break-all;
-                        "
-                        @click="handlePreview(file)"
+                      <div
+                        v-for="(file, index) in allDocAttachments.filter((a) =>
+                          isBaseAttach(a.taskId)
+                        )"
+                        :key="index"
+                        style="display: flex; align-items: center; width: 100%"
                       >
-                        <Icon icon="ep:paperclip" class="mr-1" />{{ file.filename }}
-                      </span>
-                      <div style="display: flex; flex-shrink: 0; align-items: center">
-                        <el-button
-                          link
-                          type="primary"
-                          size="small"
+                        <span
+                          class="mr-2 cursor-pointer"
+                          style="
+                            font-size: 14px;
+                            line-height: 1.5;
+                            color: #303133;
+                            word-break: break-all;
+                          "
                           @click="handlePreview(file)"
-                          style="margin-left: 0"
                         >
-                          预览
-                        </el-button>
-                        <el-button
-                          link
-                          type="primary"
-                          size="small"
-                          @click="handleDownload(file)"
-                          style="margin-left: 8px"
-                        >
-                          下载
-                        </el-button>
+                          <Icon icon="ep:paperclip" class="mr-1" />{{ file.filename }}
+                        </span>
+                        <div style="display: flex; flex-shrink: 0; align-items: center">
+                          <el-button
+                            link
+                            type="primary"
+                            size="small"
+                            @click="handlePreview(file)"
+                            style="margin-left: 0"
+                          >
+                            预览
+                          </el-button>
+                          <el-button
+                            link
+                            type="primary"
+                            size="small"
+                            @click="handleDownload(file)"
+                            style="margin-left: 8px"
+                          >
+                            下载
+                          </el-button>
+                          <el-button
+                            v-if="canDeleteAttach(file)"
+                            link
+                            type="danger"
+                            size="small"
+                            @click="handleDeleteAttach(file)"
+                            style="margin-left: 8px"
+                          >
+                            删除
+                          </el-button>
+                        </div>
                       </div>
                     </div>
+                    <span v-else style="font-size: 14px; color: #909399">暂无附件</span>
+                    <div
+                      v-if="props.taskId && !hasInlineOpinionEditor"
+                      class="absolute whitespace-nowrap flex items-center gap-1.5 print-hide-row"
+                      style="top: 50%; left: calc(100% + 72px); transform: translateY(-50%)"
+                    >
+                      <el-upload
+                        action="#"
+                        :http-request="customUpload"
+                        :show-file-list="false"
+                        multiple
+                        class="inline-block"
+                      >
+                        <el-button type="primary" plain size="small" :loading="uploadingCount > 0">
+                          <Icon v-if="uploadingCount === 0" icon="ep:upload" class="mr-1" />
+                          {{ uploadingCount > 0 ? '上传中' : '上传附件' }}
+                        </el-button>
+                      </el-upload>
+                    </div>
                   </div>
-                  <span v-else style="font-size: 14px; color: #909399">暂无附件</span>
                 </td>
               </tr>
 
@@ -264,11 +283,27 @@
                       style="border: none"
                     />
                     <div
-                      class="absolute whitespace-nowrap"
-                      style="top: 50%; left: calc(100% + 20px); transform: translateY(-50%)"
-                      v-if="getAttachCount(props.taskId) > 0"
+                      class="absolute whitespace-nowrap flex items-center gap-1.5 print-hide-row"
+                      style="top: 50%; left: calc(100% + 72px); transform: translateY(-50%)"
                     >
-                      <el-button type="primary" size="small" @click="showAttachments(props.taskId)">
+                      <el-upload
+                        action="#"
+                        :http-request="customUpload"
+                        :show-file-list="false"
+                        multiple
+                        class="inline-block"
+                      >
+                        <el-button type="primary" plain size="small" :loading="uploadingCount > 0">
+                          <Icon v-if="uploadingCount === 0" icon="ep:upload" class="mr-1" />
+                          {{ uploadingCount > 0 ? '上传中' : '上传附件' }}
+                        </el-button>
+                      </el-upload>
+                      <el-button
+                        v-if="getAttachCount(props.taskId) > 0"
+                        type="primary"
+                        size="small"
+                        @click="showAttachments(props.taskId)"
+                      >
                         附件({{ getAttachCount(props.taskId) }})
                       </el-button>
                     </div>
@@ -283,7 +318,7 @@
                       <div class="text-left break-all whitespace-pre-wrap">{{ info.comment }}</div>
                       <div
                         class="absolute whitespace-nowrap"
-                        style="top: 50%; left: calc(100% + 20px); transform: translateY(-50%)"
+                        style="top: 50%; left: calc(100% + 72px); transform: translateY(-50%)"
                         v-if="getInfoAttachCount(info) > 0"
                       >
                         <el-button
@@ -340,11 +375,27 @@
                       style="border: none"
                     />
                     <div
-                      class="absolute whitespace-nowrap"
-                      style="top: 50%; left: calc(100% + 20px); transform: translateY(-50%)"
-                      v-if="getAttachCount(props.taskId) > 0"
+                      class="absolute whitespace-nowrap flex items-center gap-1.5 print-hide-row"
+                      style="top: 50%; left: calc(100% + 72px); transform: translateY(-50%)"
                     >
-                      <el-button type="primary" size="small" @click="showAttachments(props.taskId)">
+                      <el-upload
+                        action="#"
+                        :http-request="customUpload"
+                        :show-file-list="false"
+                        multiple
+                        class="inline-block"
+                      >
+                        <el-button type="primary" plain size="small" :loading="uploadingCount > 0">
+                          <Icon v-if="uploadingCount === 0" icon="ep:upload" class="mr-1" />
+                          {{ uploadingCount > 0 ? '上传中' : '上传附件' }}
+                        </el-button>
+                      </el-upload>
+                      <el-button
+                        v-if="getAttachCount(props.taskId) > 0"
+                        type="primary"
+                        size="small"
+                        @click="showAttachments(props.taskId)"
+                      >
                         附件({{ getAttachCount(props.taskId) }})
                       </el-button>
                     </div>
@@ -359,7 +410,7 @@
                       <div class="text-left break-all whitespace-pre-wrap">{{ info.comment }}</div>
                       <div
                         class="absolute whitespace-nowrap"
-                        style="top: 50%; left: calc(100% + 20px); transform: translateY(-50%)"
+                        style="top: 50%; left: calc(100% + 72px); transform: translateY(-50%)"
                         v-if="getInfoAttachCount(info) > 0"
                       >
                         <el-button
@@ -426,11 +477,27 @@
                   <div class="relative w-full h-full flex items-center justify-center">
                     {{ formatDate(new Date()) }}
                     <div
-                      class="absolute whitespace-nowrap"
-                      style="top: 50%; left: calc(100% + 20px); transform: translateY(-50%)"
-                      v-if="getAttachCount(props.taskId) > 0"
+                      class="absolute whitespace-nowrap flex items-center gap-1.5 print-hide-row"
+                      style="top: 50%; left: calc(100% + 72px); transform: translateY(-50%)"
                     >
-                      <el-button type="primary" size="small" @click="showAttachments(props.taskId)">
+                      <el-upload
+                        action="#"
+                        :http-request="customUpload"
+                        :show-file-list="false"
+                        multiple
+                        class="inline-block"
+                      >
+                        <el-button type="primary" plain size="small" :loading="uploadingCount > 0">
+                          <Icon v-if="uploadingCount === 0" icon="ep:upload" class="mr-1" />
+                          {{ uploadingCount > 0 ? '上传中' : '上传附件' }}
+                        </el-button>
+                      </el-upload>
+                      <el-button
+                        v-if="getAttachCount(props.taskId) > 0"
+                        type="primary"
+                        size="small"
+                        @click="showAttachments(props.taskId)"
+                      >
                         附件({{ getAttachCount(props.taskId) }})
                       </el-button>
                     </div>
@@ -450,7 +517,7 @@
                       {{ formatDate(info.endTime) }}
                       <div
                         class="absolute whitespace-nowrap"
-                        style="top: 50%; left: calc(100% + 20px); transform: translateY(-50%)"
+                        style="top: 50%; left: calc(100% + 72px); transform: translateY(-50%)"
                         v-if="getInfoAttachCount(info) > 0"
                       >
                         <el-button
@@ -503,11 +570,27 @@
                   <div class="relative w-full h-full flex items-center justify-center">
                     {{ formatDate(new Date()) }}
                     <div
-                      class="absolute whitespace-nowrap"
-                      style="top: 50%; left: calc(100% + 20px); transform: translateY(-50%)"
-                      v-if="getAttachCount(props.taskId) > 0"
+                      class="absolute whitespace-nowrap flex items-center gap-1.5 print-hide-row"
+                      style="top: 50%; left: calc(100% + 72px); transform: translateY(-50%)"
                     >
-                      <el-button type="primary" size="small" @click="showAttachments(props.taskId)">
+                      <el-upload
+                        action="#"
+                        :http-request="customUpload"
+                        :show-file-list="false"
+                        multiple
+                        class="inline-block"
+                      >
+                        <el-button type="primary" plain size="small" :loading="uploadingCount > 0">
+                          <Icon v-if="uploadingCount === 0" icon="ep:upload" class="mr-1" />
+                          {{ uploadingCount > 0 ? '上传中' : '上传附件' }}
+                        </el-button>
+                      </el-upload>
+                      <el-button
+                        v-if="getAttachCount(props.taskId) > 0"
+                        type="primary"
+                        size="small"
+                        @click="showAttachments(props.taskId)"
+                      >
                         附件({{ getAttachCount(props.taskId) }})
                       </el-button>
                     </div>
@@ -527,7 +610,7 @@
                       {{ formatDate(info.endTime) }}
                       <div
                         class="absolute whitespace-nowrap"
-                        style="top: 50%; left: calc(100% + 20px); transform: translateY(-50%)"
+                        style="top: 50%; left: calc(100% + 72px); transform: translateY(-50%)"
                         v-if="getInfoAttachCount(info) > 0"
                       >
                         <el-button
@@ -579,7 +662,7 @@
                 >下载</el-button
               >
               <el-button
-                v-if="normalizeTaskId(row.taskId) === normalizeTaskId(props.taskId) && props.taskId"
+                v-if="canDeleteAttach(row)"
                 link
                 type="danger"
                 size="small"
@@ -598,6 +681,7 @@
 <script setup lang="ts">
 import { formatTaskOpinion } from '@/utils/bpmOpinion'
 import { useTaskOpinionDraft } from '@/hooks/bpm/useTaskOpinionDraft'
+import { collectTaskAttachmentIds } from '@/hooks/bpm/taskOpinion'
 import CommentTemplatePicker from '@/components/CommentTemplatePicker/index.vue'
 import { dateUtil } from '@/utils/dateUtil'
 import { XzfyApi } from '@/api/bpm/xzfy'
@@ -608,7 +692,7 @@ import { openFilePreview } from '@/utils/filePreview'
 import * as ConfigApi from '@/api/infra/config'
 import { propTypes } from '@/utils/propTypes'
 import { DICT_TYPE, getDictOptions } from '@/utils/dict'
-import { ref, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUserStore } from '@/store/modules/user'
 import { downloadFileByUrl } from '@/utils/fileDownload'
@@ -650,12 +734,23 @@ const getLitigationCaseNumbers = () => {
 const allDocAttachments = ref<any[]>([])
 const attachDialogVisible = ref(false)
 const currentAttachments = ref<any[]>([])
+const uploadingCount = ref(0)
 const fileViewBaseUrl = ref('')
 const internalPrefix = ref('') // 内网地址前缀
 const normalizeTaskId = (value: any) =>
   value === undefined || value === null || value === '' ? '' : String(value)
 const normalizeTaskIds = (values: any[]) =>
   Array.from(new Set(values.map(normalizeTaskId).filter(Boolean)))
+const canDeleteAttach = (row: any) =>
+  Boolean(props.taskId && row?.id) &&
+  normalizeTaskId(row.taskId) === normalizeTaskId(props.taskId) &&
+  (!row.creator || String(row.creator) === String(userStore.getUser.id))
+const validateUploading = () => {
+  if (uploadingCount.value > 0) {
+    ElMessage.warning('附件正在上传中，请稍候再操作')
+    throw new Error('附件正在上传中，请稍候再操作')
+  }
+}
 
 // 获取本单据的所有评论附件
 const getDocAttachments = async () => {
@@ -846,14 +941,14 @@ const handleDeleteAttach = async (row: any) => {
 
 // 自定义上传附件逻辑：上传完毕即刻入库
 const customUpload = async (options: any) => {
+  const docId = detailData.value.xmGuid
+  if (!props.taskId) {
+    ElMessage.warning('当前无关联的任务环节，无法上传附件')
+    options.onError(new Error('无关联任务环节'))
+    return
+  }
+  uploadingCount.value++
   try {
-    const docId = detailData.value.xmGuid
-    if (!props.taskId) {
-      ElMessage.warning('当前无关联的任务环节，无法上传附件')
-      options.onError(new Error('无关联任务环节'))
-      return
-    }
-
     const formData = new FormData()
     formData.append('file', options.file)
     const uploadRes = await uploadReturnInfo(formData)
@@ -892,6 +987,8 @@ const customUpload = async (options: any) => {
     ElMessage.error('附件上传失败')
     console.error('上传异常:', error)
     options.onError(error)
+  } finally {
+    uploadingCount.value--
   }
 }
 // ================= 附件相关逻辑结束 =================
@@ -963,6 +1060,12 @@ const formatFyJg = (val: any) => {
 const commentTemplatePickerRef = ref<InstanceType<typeof CommentTemplatePicker>>()
 const currentOpinion = useTaskOpinionDraft(() => props.taskId, () => props.activityNodes || [])
 
+const hasInlineOpinionEditor = computed(() =>
+  ['法规科交办', '局长', '分管局长', '相关单位', '法规科办理', '法规科人员办理', '科室'].some(
+    (key) => isEditable(key)
+  )
+)
+
 const isEditable = (keyword: string) => {
   if (!props.taskId) return false
   const nodeName = props.currentNode?.name || ''
@@ -976,6 +1079,7 @@ const isEditable = (keyword: string) => {
 }
 
 const getOpinion = () => {
+  validateUploading()
   const keys = [
     '拟办',
     '法规科交办',
@@ -1033,7 +1137,8 @@ const processActivityNodes = () => {
               task.id,
               task.commentId,
               task.closed,
-              ...(task.attachmentTaskIds || [])
+              ...(task.attachmentTaskIds || []),
+              ...collectTaskAttachmentIds(props.activityNodes, task, node.id)
             ])
           }
           const taskName = task.name || node.name || ''
@@ -1095,9 +1200,14 @@ const ensureMinRows = (list: any[], min: number) => {
   return result
 }
 
+const getFormValues = async () => {
+  validateUploading()
+  return {}
+}
+
 const getDetailData = () => detailData.value
 
-defineExpose({ open: getInfo, getOpinion, getDetailData })
+defineExpose({ open: getInfo, getOpinion, getFormValues, getDetailData })
 
 onMounted(() => {
   if (props.initialData !== undefined) {
